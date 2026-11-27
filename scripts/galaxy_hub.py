@@ -978,7 +978,7 @@ class Hub(Gtk.ApplicationWindow):
 
 
 def main():
-    app = Gtk.Application(application_id="com.portable.GalaxyA55Hub")
+    app = Gtk.Application(application_id="com.portable.HubPhone")
 
     def on_activate(gtk_app):
         provider = Gtk.CssProvider()

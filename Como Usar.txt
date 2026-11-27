@@ -1,5 +1,5 @@
 ﻿===========================================================
-       GALAXY DESKTOP HUB - GUIA RAPIDO (PORTATIL)
+             HUBPHONE - GUIA RAPIDO (PORTATIL)
 ===========================================================
 
 Este pacote e compativel com Windows e Linux e guarda suas
@@ -18,8 +18,8 @@ a) Na primeira vez (se a pasta "bin\" ainda nao tiver o
    scrcpy.exe e o adb.exe), execute:
    "Baixar scrcpy (Windows).bat"
 
-b) Para abrir o Hub:
-   - Execute "Abrir - Samsung Galaxy A55.bat"
+b) Para abrir o HubPhone:
+   - Execute "Abrir HubPhone.bat"
    - Ou crie um atalho com "Instalar Atalho na Area de Trabalho.bat"
 
 3. COMO USAR NO LINUX
@@ -30,19 +30,17 @@ a) Instale scrcpy, adb e GTK4/PyGObject da sua distro:
    - Fedora:        sudo dnf install android-tools python3-gobject gtk4 (+ scrcpy)
 
 b) Execute:
-   ./"Abrir - Samsung Galaxy A55 (Linux).sh"
+   ./"Abrir HubPhone (Linux).sh"
    (Opcional: ./"Instalar Atalho no Menu (Linux).sh")
 
 4. CONEXAO USB, WI-FI E CONFIGURACOES
 -----------------------------------------------------------
 - Cabo USB: conecte e abra o Modo Desktop (DeX) ou Espelhar.
 - Wi-Fi sem cabo (QR Code - Android 11+): ative Depuracao por
-  Wi-Fi no celular, clique em "Conectar / Parear Wi-Fi" e
-  escaneie o QR Code exibido na tela.
-- Wi-Fi pelo cabo: clique em "Conectar / Parear Wi-Fi" ->
-  "Ativar Wi-Fi pelo USB".
-- Nas proximas conexoes, o Hub descobre a porta nova do
-  aparelho automaticamente via mDNS.
+  Wi-Fi no celular, clique em "Parear Wi-Fi" e escaneie o
+  QR Code exibido na tela.
+- Wi-Fi pelo cabo: clique em "Parear Wi-Fi" ->
+  "Ativar Wi-Fi pelo Cabo USB".
 - Clique no icone de engrenagem para configurar PIN (opcional),
   resolucao DeX, codec (h265/h264/av1) e bitrate.
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cria o atalho "Galaxy Desktop Hub" no menu de aplicativos.
+# Cria o atalho "HubPhone" no menu de aplicativos do Linux.
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APPS="$HOME/.local/share/applications"
 mkdir -p "$APPS"
@@ -9,17 +9,19 @@ if [ ! -f "$ICON_PATH" ] && [ -f "$DIR/bin/scrcpy.png" ]; then
     ICON_PATH="$DIR/bin/scrcpy.png"
 fi
 
-cat > "$APPS/com.portable.GalaxyA55Hub.desktop" <<DESK
+rm -f "$APPS/com.portable.GalaxyA55Hub.desktop"
+
+cat > "$APPS/com.portable.HubPhone.desktop" <<DESK
 [Desktop Entry]
 Type=Application
-Name=Galaxy Desktop Hub
-Comment=Central de Controle Portatil para Android / Samsung DeX
+Name=HubPhone
+Comment=Central de Controle Portatil para Android e Samsung DeX
 Exec=python3 "$DIR/scripts/galaxy_hub.py"
 Path=$DIR
 Icon=$ICON_PATH
 Terminal=false
 Categories=Utility;
-StartupWMClass=com.portable.GalaxyA55Hub
+StartupWMClass=com.portable.HubPhone
 DESK
-chmod +x "$APPS/com.portable.GalaxyA55Hub.desktop"
-echo "Atalho criado em $APPS/com.portable.GalaxyA55Hub.desktop"
+chmod +x "$APPS/com.portable.HubPhone.desktop"
+echo "Atalho criado em $APPS/com.portable.HubPhone.desktop"

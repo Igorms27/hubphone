@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    name: Testes e Validação Multiplataforma
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout do código
+        uses: actions/checkout@v4
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar zbar-tools (validação real de QR Code)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zbar-tools
+
+      - name: Compilar módulos Python
+        run: python3 -m py_compile scripts/*.py tests/*.py
+
+      - name: Executar suíte de testes automatizados
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Validar sintaxe dos scripts Shell (Linux)
+        run: |
+          for script in *.sh; do
+            bash -n "$script"
+          done
+
+      - name: Validar XML/XAML dos modais WPF (Windows)
+        run: |
+          python3 - <<'PY'
+          import re
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          text = Path("scripts/GalaxyHub.ps1").read_text(encoding="utf-8-sig")
+          xamls = re.findall(r'@"\r?\n(<Window\b.*?</Window>)\r?\n"@', text, flags=re.S)
+          assert len(xamls) == 3, f"Esperado 3 blocos XAML, encontrado {len(xamls)}"
+          for idx, xaml in enumerate(xamls, 1):
+              ET.fromstring(xaml)
+              print(f"XAML #{idx} válido")
+          PY
