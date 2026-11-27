@@ -134,6 +134,16 @@ class Hub(Gtk.ApplicationWindow):
         header_texts.append(sub)
         header.append(header_texts)
 
+        self.btn_help = Gtk.Button(
+            label="?",
+            css_classes=["act", "gray"],
+            tooltip_text="Como preparar o celular (passo a passo)",
+        )
+        self.btn_help.set_size_request(38, 38)
+        self.btn_help.set_valign(Gtk.Align.CENTER)
+        self.btn_help.connect("clicked", lambda *_: self.open_help_modal())
+        header.append(self.btn_help)
+
         self.btn_settings = Gtk.Button(label="⚙", css_classes=["act", "gray"], tooltip_text="Configurações")
         self.btn_settings.set_size_request(38, 38)
         self.btn_settings.set_valign(Gtk.Align.CENTER)
@@ -472,6 +482,42 @@ class Hub(Gtk.ApplicationWindow):
         idx = codes.index(current_value) if current_value in codes else 0
         dropdown.set_selected(idx)
         return dropdown, codes
+
+    def open_help_modal(self):
+        win, root = self._build_modal_shell("Como preparar o celular", width=440)
+        root.append(self._label("Primeira vez? Siga estes 3 passos no celular", "section-title"))
+
+        steps = (
+            (
+                "1. Ativar as Opções do Desenvolvedor",
+                "Abra Configurações → Sobre o telefone → Informações do software e toque "
+                "7 vezes seguidas em 'Número de compilação' (confirme seu PIN se pedir).",
+            ),
+            (
+                "2. Ligar a Depuração",
+                "Volte para a tela principal de Configurações, role até o final em "
+                "'Opções do desenvolvedor' e ative 'Depuração USB' "
+                "(e 'Depuração por Wi-Fi' se quiser usar sem cabo).",
+            ),
+            (
+                "3. Conectar ao HubPhone",
+                "• Sem cabo: clique em 'Parear Wi-Fi' aqui no app e escaneie o QR Code na tela.\n"
+                "• Com cabo USB: conecte o cabo e toque em 'Permitir' no aviso exibido no celular.",
+            ),
+        )
+        for title_txt, desc_txt in steps:
+            step_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, css_classes=["card"])
+            step_card.append(self._label(title_txt, "section-title"))
+            step_card.append(self._label(desc_txt, "details"))
+            root.append(step_card)
+
+        btn_ok = Gtk.Button(label="Entendi", css_classes=["act", "blue"], halign=Gtk.Align.END)
+        btn_ok.connect("clicked", lambda *_: win.close())
+        root.append(btn_ok)
+
+        btn_ok.grab_focus()
+        win.present()
+        return win
 
     def open_settings_modal(self):
         win, root = self._build_modal_shell("Configurações", width=430)

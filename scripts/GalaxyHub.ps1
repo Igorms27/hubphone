@@ -1074,12 +1074,15 @@ $xaml = @"
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="8"/>
+                <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
             <StackPanel Grid.Column="0">
                 <TextBlock x:Name="TxtTitle" Text="Galaxy Desktop Hub" FontSize="21" FontWeight="Bold" Foreground="#ffffff"/>
                 <TextBlock Text="Central de Controle sem Fio e USB" FontSize="12" Foreground="#a1a1aa" Margin="0,2,0,0"/>
             </StackPanel>
-            <Button x:Name="BtnSettings" Grid.Column="1" Content="&#x2699;" Background="#3f3f46" Width="38" Height="38" ToolTip="Configuracoes"/>
+            <Button x:Name="BtnHelp" Grid.Column="1" Content="?" Background="#3f3f46" Width="38" Height="38" ToolTip="Como preparar o celular (passo a passo)"/>
+            <Button x:Name="BtnSettings" Grid.Column="3" Content="&#x2699;" Background="#3f3f46" Width="38" Height="38" ToolTip="Configuracoes"/>
         </Grid>
 
         <!-- Status Card -->
@@ -1189,6 +1192,7 @@ $txtConnection = $window.FindName("TxtConnection")
 $txtDetails = $window.FindName("TxtDetails")
 $txtDexSub = $window.FindName("TxtDexSub")
 $txtStatus = $window.FindName("TxtStatus")
+$btnHelp = $window.FindName("BtnHelp")
 $btnSettings = $window.FindName("BtnSettings")
 $btnRefresh = $window.FindName("BtnRefresh")
 $btnDeX = $window.FindName("BtnDeX")
@@ -1345,6 +1349,49 @@ function Start-ModeAsync($mode) {
             [System.Windows.MessageBox]::Show($msg, "Atencao", "OK", "Warning") | Out-Null
         }
     } | Out-Null
+}
+
+function Open-HelpModal {
+    $hXaml = @"
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Como preparar o celular" Width="440" SizeToContent="Height"
+        WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
+        Background="#18181b" Foreground="#f4f4f5" FontFamily="Segoe UI">
+    <StackPanel Margin="20">
+        <TextBlock Text="Primeira vez? Siga estes 3 passos no celular" FontSize="14" FontWeight="Bold" Foreground="#ffffff" Margin="0,0,0,12"/>
+
+        <Border Background="#27272a" BorderBrush="#333338" BorderThickness="1" CornerRadius="12" Padding="14,12" Margin="0,0,0,10">
+            <StackPanel>
+                <TextBlock Text="1. Ativar as Opcoes do Desenvolvedor" FontSize="13" FontWeight="Bold" Foreground="#ffffff" Margin="0,0,0,4"/>
+                <TextBlock Text="Abra Configuracoes -&gt; Sobre o telefone -&gt; Informacoes do software e toque 7 vezes seguidas em 'Numero de compilacao' (confirme seu PIN se pedir)." FontSize="11" Foreground="#a1a1aa" TextWrapping="Wrap"/>
+            </StackPanel>
+        </Border>
+
+        <Border Background="#27272a" BorderBrush="#333338" BorderThickness="1" CornerRadius="12" Padding="14,12" Margin="0,0,0,10">
+            <StackPanel>
+                <TextBlock Text="2. Ligar a Depuracao" FontSize="13" FontWeight="Bold" Foreground="#ffffff" Margin="0,0,0,4"/>
+                <TextBlock Text="Volte para Configuracoes, role ate o final em 'Opcoes do desenvolvedor' e ative 'Depuracao USB' (e 'Depuracao por Wi-Fi' se quiser usar sem cabo)." FontSize="11" Foreground="#a1a1aa" TextWrapping="Wrap"/>
+            </StackPanel>
+        </Border>
+
+        <Border Background="#27272a" BorderBrush="#333338" BorderThickness="1" CornerRadius="12" Padding="14,12" Margin="0,0,0,14">
+            <StackPanel>
+                <TextBlock Text="3. Conectar ao HubPhone" FontSize="13" FontWeight="Bold" Foreground="#ffffff" Margin="0,0,0,4"/>
+                <TextBlock Text="- Sem cabo: clique em 'Parear Wi-Fi' aqui no app e escaneie o QR Code na tela.&#x0a;- Com cabo USB: conecte o cabo e toque em 'Permitir' no aviso exibido no celular." FontSize="11" Foreground="#a1a1aa" TextWrapping="Wrap"/>
+            </StackPanel>
+        </Border>
+
+        <Button x:Name="BtnHelpOk" Content="Entendi" Background="#2563eb" Foreground="#ffffff" Padding="18,7" FontWeight="SemiBold" HorizontalAlignment="Right"/>
+    </StackPanel>
+</Window>
+"@
+    $hReader = [System.Xml.XmlReader]::Create([System.IO.StringReader]::new($hXaml))
+    $dlg = [System.Windows.Markup.XamlReader]::Load($hReader)
+    $dlg.Owner = $window
+    $btnOk = $dlg.FindName("BtnHelpOk")
+    $btnOk.Add_Click({ $dlg.Close() })
+    $dlg.ShowDialog() | Out-Null
 }
 
 function Open-SettingsModal {
@@ -1804,6 +1851,7 @@ foreach ($chk in @($chkTurnOff, $chkEnableAudio, $chkNativeMouse, $chk120Fps)) {
     $chk.Add_Unchecked($onToggle)
 }
 
+$btnHelp.Add_Click({ Open-HelpModal })
 $btnSettings.Add_Click({ Open-SettingsModal })
 $btnRefresh.Add_Click({ Request-Refresh "Status atualizado!" })
 $btnDeX.Add_Click({ Start-ModeAsync "dex" })
@@ -1837,10 +1885,39 @@ Update-DexSubtitle
 
 $window.Add_Loaded({
     if (-not $script:AdbBin -or -not $script:ScrcpyBin) {
+        $setupScript = Join-Path $PSScriptRoot "setup_windows.ps1"
+        $ans = [System.Windows.MessageBox]::Show(
+            "Primeira execucao detectada! O scrcpy e o adb ainda nao estao na pasta 'bin\'.`n`nDeseja baixar e instalar automaticamente a versao oficial agora? (~15 segundos)",
+            "Configuracao Inicial - HubPhone",
+            "YesNo",
+            "Question"
+        )
+        if ($ans -eq "Yes" -and (Test-Path $setupScript)) {
+            $txtConnection.Text = "● Baixando scrcpy oficial..."
+            Set-ConnectionColor "#38bdf8"
+            $txtDetails.Text = "Aguarde alguns segundos, baixando e extraindo para 'bin\'..."
+            $txtStatus.Text = "Baixando dependencias do GitHub..."
+            $work = 'param($setupPath) & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $setupPath 2>&1 | Out-String; return $LASTEXITCODE'
+            Invoke-BgWork $work @{ setupPath = $setupScript } {
+                param($code)
+                $script:AdbBin = Resolve-ToolPath "adb.exe" "adb"
+                $script:ScrcpyBin = Resolve-ToolPath "scrcpy.exe" "scrcpy"
+                if ($script:AdbBin -and $script:ScrcpyBin) {
+                    $env:Path = "$($script:BinDir);$env:Path"
+                    Request-Refresh "scrcpy baixado e pronto para uso!"
+                } else {
+                    $txtConnection.Text = "● Falha no download automatico"
+                    Set-ConnectionColor "#f87171"
+                    $txtDetails.Text = "Verifique sua internet ou execute 'Baixar scrcpy (Windows).bat'"
+                    [System.Windows.MessageBox]::Show("Nao foi possivel concluir o download automatico. Verifique sua conexao com a internet ou execute 'Baixar scrcpy (Windows).bat'.", "Erro no Download", "OK", "Warning") | Out-Null
+                }
+            } | Out-Null
+            return
+        }
+
         $txtConnection.Text = "● Faltam programas"
         Set-ConnectionColor "#f87171"
         $txtDetails.Text = "Execute 'Baixar scrcpy (Windows).bat' para baixar bin\scrcpy.exe e bin\adb.exe"
-        [System.Windows.MessageBox]::Show("Nao encontrei scrcpy.exe / adb.exe em 'bin\' nem no PATH.`n`nExecute 'Baixar scrcpy (Windows).bat' (ou 'scripts\setup_windows.ps1') para baixar automaticamente a versao oficial.", "Programas faltando", "OK", "Warning") | Out-Null
         return
     }
     Request-Refresh ""

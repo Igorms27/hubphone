@@ -29,6 +29,8 @@ Central gráfica portátil para controlar smartphones **Samsung Galaxy** (com su
 
 ## Requisitos no Celular
 
+> **Dica:** dentro do próprio app, basta clicar no botão **`?`** no canto superior direito para ver este passo a passo a qualquer momento.
+
 1. Ative as **Opções do desenvolvedor** (*Configurações → Sobre o telefone → Informações do software → toque 7x em Número de compilação*).
 2. Ative **Depuração USB** (e **Depuração por Wi-Fi** para parear sem cabo via QR Code).
 3. Na primeira conexão com um computador, aceite o aviso **"Permitir depuração USB"** na tela do celular.
@@ -75,10 +77,13 @@ Para adicionar o atalho ao menu de aplicativos do sistema:
 
 ### Windows (10 / 11 — Portátil)
 
-1. Baixe ou clone o repositório.
-2. Execute **`Baixar scrcpy (Windows).bat`** (ou `powershell -ExecutionPolicy Bypass -File scripts\setup_windows.ps1`) para baixar automaticamente a release oficial mais recente de `Genymobile/scrcpy` para a pasta local `bin\`.
-3. Abra o app clicando em **`Abrir HubPhone.bat`** (ou `HubPhone.vbs`).
-4. *(Opcional)* Execute **`Instalar Atalho na Area de Trabalho.bat`** para criar o atalho na Área de Trabalho.
+- **Opção A — Pacote já pronto (Recomendado para iniciantes):**
+  1. Baixe o arquivo **`HubPhone-Portable.zip`** na página de [**Releases**](https://github.com/Igorms27/hubphone/releases/latest) e extraia em qualquer pasta.
+  2. Dê dois cliques em **`Abrir HubPhone.bat`** (ele já vem com tudo pronto, sem precisar instalar nada).
+- **Opção B — Clonando ou baixando o código-fonte:**
+  1. Dê dois cliques em **`Abrir HubPhone.bat`**: na primeira abertura, o próprio Hub pergunta se você quer baixar o `scrcpy` automaticamente com 1 clique (ou rode `Baixar scrcpy (Windows).bat`).
+- *(Opcional)* Execute **`Instalar Atalho na Area de Trabalho.bat`** para criar o atalho na Área de Trabalho.
+- **Nota sobre o Windows SmartScreen:** se o Windows exibir a tela azul *"O Windows protegeu o computador"* na primeira abertura, clique em **Mais informações → Executar assim mesmo** (comportamento padrão do Windows para scripts gratuitos sem assinatura comercial).
 
 ---
 

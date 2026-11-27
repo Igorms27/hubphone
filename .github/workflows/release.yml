@@ -1,0 +1,73 @@
+name: Release Portátil
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag da release (ex.: v1.0.0)"
+        required: true
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  package-windows:
+    name: Gerar Pacote Portátil pronto para uso
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout do código
+        uses: actions/checkout@v4
+
+      - name: Montar pacote portátil com binários oficiais do scrcpy (win64)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          STAGE="dist/HubPhone"
+          mkdir -p "$STAGE/bin" "$STAGE/assets" "$STAGE/scripts"
+
+          cp "Abrir HubPhone.bat" \
+             "Abrir HubPhone (Linux).sh" \
+             "Baixar scrcpy (Windows).bat" \
+             "Como Usar.txt" \
+             "Diagnostico_Conexao.bat" \
+             "Diagnostico_Conexao (Linux).sh" \
+             "HubPhone.vbs" \
+             "Instalar Atalho na Area de Trabalho.bat" \
+             "Instalar Atalho no Menu (Linux).sh" \
+             "LICENSE" \
+             "README.md" \
+             "config.example.json" \
+             "$STAGE/"
+
+          cp assets/icon.png "$STAGE/assets/"
+          cp scripts/*.py scripts/*.ps1 "$STAGE/scripts/"
+
+          URL=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+            https://api.github.com/repos/Genymobile/scrcpy/releases/latest \
+            | python3 -c "import sys, json; assets = json.load(sys.stdin)['assets']; print(next(a['browser_download_url'] for a in assets if a['name'].startswith('scrcpy-win64-v') and a['name'].endswith('.zip')))")
+
+          curl -fsSL "$URL" -o /tmp/scrcpy.zip
+          mkdir -p /tmp/scrcpy-ext
+          unzip -q /tmp/scrcpy.zip -d /tmp/scrcpy-ext
+          cp -r /tmp/scrcpy-ext/scrcpy-win64-*/* "$STAGE/bin/"
+
+          (cd dist && zip -qr "../HubPhone-Portable.zip" HubPhone)
+
+      - name: Publicar no GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" HubPhone-Portable.zip --clobber
+          else
+            gh release create "$TAG" HubPhone-Portable.zip \
+              --title "HubPhone $TAG (Portátil — Pronto para Uso)" \
+              --notes "Pacote portátil completo para **Windows 10/11** (já inclui os binários oficiais do \`scrcpy\` e \`adb\` na pasta \`bin/\` — basta extrair o ZIP e abrir \`Abrir HubPhone.bat\`) e scripts nativos para **Linux (GTK4)**."
+          fi

@@ -44,7 +44,7 @@ jobs:
 
           text = Path("scripts/GalaxyHub.ps1").read_text(encoding="utf-8-sig")
           xamls = re.findall(r'@"\r?\n(<Window\b.*?</Window>)\r?\n"@', text, flags=re.S)
-          assert len(xamls) == 3, f"Esperado 3 blocos XAML, encontrado {len(xamls)}"
+          assert len(xamls) == 4, f"Esperado 4 blocos XAML, encontrado {len(xamls)}"
           for idx, xaml in enumerate(xamls, 1):
               ET.fromstring(xaml)
               print(f"XAML #{idx} válido")
