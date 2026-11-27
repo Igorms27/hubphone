@@ -1,0 +1,19 @@
+# Configurações locais e dados pessoais (PIN, IP local)
+config.json
+
+# Binários portáteis de terceiros (scrcpy / adb / FFmpeg / SDL3)
+bin/*
+!bin/.gitkeep
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+
+# Logs e arquivos temporários
+*.log
+.DS_Store
+Thumbs.db
+desktop.ini

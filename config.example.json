@@ -1,0 +1,13 @@
+{
+    "pin": "",
+    "wifiIp": "",
+    "wifiPort": 5555,
+    "dexResolution": "1920x1080/192",
+    "videoCodec": "h265",
+    "videoBitRate": "20M",
+    "renderDriver": "opengl",
+    "turnScreenOff": true,
+    "nativeMouse": false,
+    "fps120": false,
+    "enableAudio": true
+}
