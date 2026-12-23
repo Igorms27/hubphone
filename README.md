@@ -3,63 +3,35 @@
 [![CI](https://github.com/Igorms27/hubphone/actions/workflows/ci.yml/badge.svg)](https://github.com/Igorms27/hubphone/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Espelhamento rápido de tela **Android** para **Windows** e **Linux** via cabo USB ou Wi-Fi — em um **único executável 100% offline**, já com `scrcpy` e `adb` embutidos.
+Espelhamento rápido de tela **Android** via **cabo USB** para **Windows** e **Linux** — em um **único executável 100% offline**, já com `scrcpy` e `adb` embutidos.
 
 ---
 
-## Download e Uso (1 clique)
+## Download e Uso
 
-Acesse a página de [**Releases**](https://github.com/Igorms27/hubphone/releases/latest) e baixe apenas o arquivo do seu sistema:
+Baixe o executável do seu sistema na página de [**Releases**](https://github.com/Igorms27/hubphone/releases/latest):
 
 - **Windows:** baixe **`HubPhone.exe`** e dê dois cliques.
-- **Linux:** baixe **`HubPhone-linux`**, dê permissão de execução (`chmod +x HubPhone-linux`) e execute.
+- **Linux:** baixe **`HubPhone-linux`**, dê permissão (`chmod +x HubPhone-linux`) e execute.
 
-Não precisa extrair `.zip`, rodar `.bat`, nem instalar `scrcpy`, `adb` ou Python.
-
----
-
-## Recursos
-
-- **Espelhamento rápido em 1 clique** via cabo USB (baixa latência) ou Wi-Fi.
-- **Pareamento Wi-Fi sem cabo por QR Code** (Android 11+), com descoberta automática via mDNS e fixação em TCP/IP (`5555`).
-- **Status em tempo real**: nome do aparelho, bateria, indicador de carregamento (`⚡`) e detecção de autorização USB.
-- **Desbloqueio rápido**: acorda a tela e envia opcionalmente o PIN (salvo apenas localmente).
-- **Opções rápidas**: apagar tela física, áudio do celular no PC, mouse nativo (`uhid`), modo 60/120 FPS, codec (`H265`, `H264`, `AV1`) e bitrate.
+Plugue o cabo USB no celular — o HubPhone detecta automaticamente — e clique em **Espelhar Tela**.
 
 ---
 
-## Requisitos no Celular
+## Como funciona
 
-1. Ative as **Opções do desenvolvedor** (*Configurações → Sobre o telefone → Informações do software → toque 7x em Número de compilação*).
-2. Ative **Depuração USB** (e **Depuração por Wi-Fi** para parear sem cabo via QR Code).
-3. Na primeira conexão, toque em **"Permitir depuração USB"** na tela do celular.
+- **Detecção USB automática:** mostra modelo e bateria assim que o cabo é conectado.
+- **Configuração fixa otimizada:** H.264 a 20 Mbps / 60 FPS com latência mínima, áudio do celular no PC e tela física apagada automaticamente ao espelhar.
+- **Desbloqueio automático (opcional):** salve seu PIN em **⚙** (armazenado apenas localmente) para desbloquear a tela ao clicar em **Espelhar Tela**.
 
 ---
 
-## Desenvolvimento e Build Local
+## Build Local
 
 ```bash
-# Instalar dependências (Python 3.10–3.13)
 pip install -e ".[build]"
-
-# Executar em modo desenvolvimento
-python main.py
-
-# Rodar testes
 python -m unittest discover -s tests -v
-
-# Gerar executável único offline (baixa o scrcpy oficial automaticamente)
 python build.py
-
-# No Linux, opcionalmente embutir o scrcpy/adb já instalados no sistema:
-python build.py --use-system-tools
-```
-
-Para publicar uma nova release automática no GitHub com `HubPhone.exe` e `HubPhone-linux`:
-
-```bash
-git tag v2.0.0
-git push origin v2.0.0
 ```
 
 ---

@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hubphone"
-version = "2.0.0"
-description = "Espelhamento rápido de tela Android via USB e Wi-Fi para Windows e Linux"
+version = "2.1.0"
+description = "Espelhamento rápido de tela Android via USB para Windows e Linux"
 requires-python = ">=3.10,<3.14"
 dependencies = [
     "PySide6>=6.7",
