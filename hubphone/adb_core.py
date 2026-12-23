@@ -1,4 +1,4 @@
-"""Núcleo de integração ADB / scrcpy independente de interface gráfica."""
+"""Núcleo multiplataforma de integração ADB / scrcpy para espelhamento rápido."""
 
 import json
 import os
@@ -7,19 +7,21 @@ import secrets
 import shlex
 import shutil
 import signal
+import stat
 import string
 import subprocess
+import sys
 import tempfile
 import time
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CONFIG_FILE = os.path.join(ROOT, "config.json")
+from hubphone import APP_NAME, APP_VERSION
+
+IS_WINDOWS = sys.platform == "win32"
 
 DEFAULT_CONFIG = {
     "pin": "",
     "wifiIp": "",
     "wifiPort": 5555,
-    "dexResolution": "1920x1080/192",
     "videoCodec": "h265",
     "videoBitRate": "20M",
     "renderDriver": "opengl",
@@ -29,12 +31,6 @@ DEFAULT_CONFIG = {
     "enableAudio": True,
 }
 
-DEX_RESOLUTIONS = [
-    ("1920x1080/192", "Full HD (1920×1080 / 192 DPI)"),
-    ("2560x1440/240", "QHD (2560×1440 / 240 DPI)"),
-    ("1600x900/160", "HD+ (1600×900 / 160 DPI)"),
-    ("1280x720/140", "HD (1280×720 / 140 DPI)"),
-]
 VIDEO_CODECS = ["h265", "h264", "av1"]
 VIDEO_BITRATES = ["8M", "12M", "20M", "30M"]
 RENDER_DRIVERS = [
@@ -43,19 +39,215 @@ RENDER_DRIVERS = [
     ("software", "Software (CPU)"),
 ]
 
-_STRING_KEYS = ("pin", "wifiIp", "dexResolution", "videoCodec", "videoBitRate", "renderDriver")
+_STRING_KEYS = ("pin", "wifiIp", "videoCodec", "videoBitRate", "renderDriver")
 _BOOL_KEYS = ("turnScreenOff", "nativeMouse", "fps120", "enableAudio")
 _IPV4_PORT_RE = re.compile(r"^\d{1,3}(?:\.\d{1,3}){3}:\d+$")
 _HOST_PORT_RE = re.compile(r"^([^:\s]+):(\d{1,5})$")
 _IPV4_ONLY_RE = re.compile(r"^\d{1,3}(?:\.\d{1,3}){3}$")
 
+_BUNDLE_MARKER = ".hubphone-bundle-id"
+_EXTRACTED_BIN_DIR = None
+
+
+def get_config_dir():
+    """Retorna o diretório padrão de configuração do usuário."""
+    if IS_WINDOWS:
+        base = os.environ.get("APPDATA") or os.path.expanduser("~")
+        return os.path.join(base, APP_NAME)
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+    return os.path.join(base, APP_NAME.lower())
+
+
+def get_data_dir():
+    """Retorna o diretório persistente de dados/binários do usuário."""
+    if IS_WINDOWS:
+        base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+        return os.path.join(base, APP_NAME)
+    base = os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share")
+    return os.path.join(base, APP_NAME.lower())
+
+
+def get_cache_dir(cache_dir=None):
+    """Retorna o diretório de cache/logs temporários."""
+    if cache_dir:
+        return cache_dir
+    if IS_WINDOWS:
+        base = os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()
+        return os.path.join(base, APP_NAME, "cache")
+    base = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
+    return os.path.join(base, APP_NAME.lower())
+
+
+CONFIG_FILE = os.path.join(get_config_dir(), "config.json")
+
+
+def get_resource_path(*parts):
+    """Resolve caminho de assets tanto em execução normal quanto empacotado (PyInstaller)."""
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        base = sys._MEIPASS
+    else:
+        base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(base, *parts)
+
+
+def _bin_name(name):
+    return f"{name}.exe" if IS_WINDOWS else name
+
+
+def _subprocess_kwargs():
+    """Evita abrir janelas de console (CMD) no Windows."""
+    if IS_WINDOWS:
+        return {"creationflags": subprocess.CREATE_NO_WINDOW}
+    return {}
+
+
+def _read_text(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def _ensure_executable(path):
+    if IS_WINDOWS or not os.path.isfile(path):
+        return
+    try:
+        mode = os.stat(path).st_mode
+        os.chmod(path, mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    except OSError:
+        pass
+
+
+def ensure_bundled_tools(bundle_src=None, target_dir=None):
+    """Extrai ferramentas embutidas (scrcpy/adb/libs) para um diretório persistente.
+
+    Mantém tudo 100% offline e evita travar a pasta temporária do PyInstaller
+    enquanto o daemon do ADB ou o scrcpy permanecem em execução.
+    """
+    global _EXTRACTED_BIN_DIR
+
+    if bundle_src is None and target_dir is None and _EXTRACTED_BIN_DIR and os.path.isdir(_EXTRACTED_BIN_DIR):
+        return _EXTRACTED_BIN_DIR
+
+    if bundle_src is None:
+        if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+            cand = os.path.join(sys._MEIPASS, "bin")
+            if os.path.isdir(cand):
+                bundle_src = cand
+        else:
+            repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            plat = "windows" if IS_WINDOWS else "linux"
+            for cand in (
+                os.path.join(repo_root, "vendor", plat),
+                os.path.join(repo_root, "bin"),
+            ):
+                if os.path.isfile(os.path.join(cand, _bin_name("scrcpy"))):
+                    bundle_src = cand
+                    break
+
+    if not bundle_src or not os.path.isdir(bundle_src):
+        return None
+
+    # Em modo desenvolvimento (não frozen), usa direto a pasta local sem copiar
+    if target_dir is None and not getattr(sys, "frozen", False):
+        _EXTRACTED_BIN_DIR = bundle_src
+        return bundle_src
+
+    dest = target_dir or os.path.join(get_data_dir(), "bin")
+    src_marker = _read_text(os.path.join(bundle_src, _BUNDLE_MARKER)) or APP_VERSION
+    dst_marker = _read_text(os.path.join(dest, _BUNDLE_MARKER))
+
+    scrcpy_dst = os.path.join(dest, _bin_name("scrcpy"))
+    adb_dst = os.path.join(dest, _bin_name("adb"))
+    needs_sync = (
+        src_marker != dst_marker
+        or not os.path.isfile(scrcpy_dst)
+        or not os.path.isfile(adb_dst)
+    )
+
+    if needs_sync:
+        os.makedirs(dest, exist_ok=True)
+        for entry in os.listdir(bundle_src):
+            src_path = os.path.join(bundle_src, entry)
+            dst_path = os.path.join(dest, entry)
+            try:
+                if os.path.isdir(src_path):
+                    shutil.copytree(src_path, dst_path, dirs_exist_ok=True)
+                else:
+                    shutil.copy2(src_path, dst_path)
+            except OSError:
+                # Se adb.exe estiver em uso, mantém a versão existente
+                if not os.path.exists(dst_path):
+                    raise
+
+        for exe_name in ("adb", "scrcpy"):
+            _ensure_executable(os.path.join(dest, _bin_name(exe_name)))
+
+        try:
+            with open(os.path.join(dest, _BUNDLE_MARKER), "w", encoding="utf-8") as f:
+                f.write(src_marker + "\n")
+        except OSError:
+            pass
+
+    if target_dir is None:
+        _EXTRACTED_BIN_DIR = dest
+    return dest
+
 
 def find_adb(adb_bin=None):
-    return adb_bin or shutil.which("adb")
+    """Localiza o binário do ADB priorizando o embutido offline."""
+    if adb_bin:
+        return adb_bin
+    bdir = ensure_bundled_tools()
+    if bdir:
+        cand = os.path.join(bdir, _bin_name("adb"))
+        if os.path.isfile(cand):
+            return cand
+    return shutil.which("adb")
 
 
 def find_scrcpy(scrcpy_bin=None):
-    return scrcpy_bin or shutil.which("scrcpy")
+    """Localiza o binário do scrcpy priorizando o embutido offline."""
+    if scrcpy_bin:
+        return scrcpy_bin
+    bdir = ensure_bundled_tools()
+    if bdir:
+        cand = os.path.join(bdir, _bin_name("scrcpy"))
+        if os.path.isfile(cand):
+            return cand
+    return shutil.which("scrcpy")
+
+
+def find_scrcpy_server(scrcpy_bin=None):
+    """Localiza o arquivo `scrcpy-server` compatível com o binário em uso."""
+    if scrcpy_bin:
+        sibling = os.path.join(os.path.dirname(os.path.abspath(scrcpy_bin)), "scrcpy-server")
+        if os.path.isfile(sibling):
+            return sibling
+    bdir = ensure_bundled_tools()
+    if bdir:
+        cand = os.path.join(bdir, "scrcpy-server")
+        if os.path.isfile(cand):
+            return cand
+    return None
+
+
+def _tool_env(adb_path=None, scrcpy_path=None):
+    """Prepara variáveis de ambiente para que o scrcpy use o server e ADB embutidos."""
+    env = os.environ.copy()
+    if adb_path:
+        env["ADB"] = adb_path
+    server = find_scrcpy_server(scrcpy_path)
+    if server:
+        env["SCRCPY_SERVER_PATH"] = server
+    if not IS_WINDOWS and scrcpy_path:
+        bdir = os.path.dirname(os.path.abspath(scrcpy_path))
+        has_so = any(name.endswith(".so") or ".so." in name for name in os.listdir(bdir)) if os.path.isdir(bdir) else False
+        if has_so:
+            prev = env.get("LD_LIBRARY_PATH", "")
+            env["LD_LIBRARY_PATH"] = f"{bdir}:{prev}" if prev else bdir
+    return env
 
 
 def _validate_port(value, fallback=5555):
@@ -137,7 +329,13 @@ def adb(*args, adb_bin=None, timeout=8):
     if not binary:
         return ""
     try:
-        res = subprocess.run([binary, *args], capture_output=True, text=True, timeout=timeout)
+        res = subprocess.run(
+            [binary, *args],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            **_subprocess_kwargs(),
+        )
         return (res.stdout or "") + (res.stderr or "")
     except (OSError, subprocess.TimeoutExpired):
         return ""
@@ -280,20 +478,26 @@ def refresh_wifi_ip_from_usb(cfg, usb_serial, adb_bin=None, config_path=CONFIG_F
     return ip
 
 
-def _get_cache_dir(cache_dir=None):
-    if cache_dir:
-        return cache_dir
-    base = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
-    return base
-
-
 def _pid_file(cache_dir=None):
-    return os.path.join(_get_cache_dir(cache_dir), "galaxy-hub-scrcpy.pid")
+    return os.path.join(get_cache_dir(cache_dir), "hubphone-scrcpy.pid")
 
 
 def _is_scrcpy_pid_alive(pid):
     if pid <= 0:
         return False
+    if IS_WINDOWS:
+        try:
+            res = subprocess.run(
+                ["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"],
+                capture_output=True,
+                text=True,
+                timeout=4,
+                **_subprocess_kwargs(),
+            )
+            return "scrcpy.exe" in (res.stdout or "").lower()
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+
     comm_path = f"/proc/{pid}/comm"
     if os.path.exists(comm_path):
         try:
@@ -309,7 +513,7 @@ def _is_scrcpy_pid_alive(pid):
 
 
 def scrcpy_running(cache_dir=None):
-    """Verifica se há sessão do scrcpy ativa via arquivo PID ou pgrep."""
+    """Verifica se há sessão do scrcpy ativa no Windows ou Linux."""
     pfile = _pid_file(cache_dir)
     if os.path.exists(pfile):
         try:
@@ -325,8 +529,17 @@ def scrcpy_running(cache_dir=None):
             pass
 
     try:
+        if IS_WINDOWS:
+            res = subprocess.run(
+                ["tasklist", "/FI", "IMAGENAME eq scrcpy.exe", "/FO", "CSV", "/NH"],
+                capture_output=True,
+                text=True,
+                timeout=4,
+                **_subprocess_kwargs(),
+            )
+            return "scrcpy.exe" in (res.stdout or "").lower()
         return subprocess.run(["pgrep", "-x", "scrcpy"], capture_output=True).returncode == 0
-    except OSError:
+    except (OSError, subprocess.TimeoutExpired):
         return False
 
 
@@ -338,8 +551,16 @@ def kill_scrcpy(cache_dir=None):
             with open(pfile, encoding="utf-8") as f:
                 pid = int(f.read().strip())
             if _is_scrcpy_pid_alive(pid):
-                os.kill(pid, signal.SIGTERM)
-        except (OSError, ValueError):
+                if IS_WINDOWS:
+                    subprocess.run(
+                        ["taskkill", "/F", "/PID", str(pid)],
+                        capture_output=True,
+                        timeout=4,
+                        **_subprocess_kwargs(),
+                    )
+                else:
+                    os.kill(pid, signal.SIGTERM)
+        except (OSError, ValueError, subprocess.TimeoutExpired):
             pass
         try:
             os.unlink(pfile)
@@ -347,8 +568,16 @@ def kill_scrcpy(cache_dir=None):
             pass
 
     try:
-        subprocess.run(["pkill", "-x", "scrcpy"], capture_output=True)
-    except OSError:
+        if IS_WINDOWS:
+            subprocess.run(
+                ["taskkill", "/F", "/IM", "scrcpy.exe"],
+                capture_output=True,
+                timeout=4,
+                **_subprocess_kwargs(),
+            )
+        else:
+            subprocess.run(["pkill", "-x", "scrcpy"], capture_output=True)
+    except (OSError, subprocess.TimeoutExpired):
         pass
 
 
@@ -448,7 +677,9 @@ FIREWALLD_MDNS_CMD = "sudo firewall-cmd --add-service=mdns --permanent && sudo f
 
 
 def check_linux_mdns_firewall():
-    """Retorna mensagem de aviso caso o firewalld esteja ativo sem o serviço mdns liberado."""
+    """Retorna mensagem de aviso caso o firewalld (Linux) esteja bloqueando mDNS."""
+    if IS_WINDOWS:
+        return ""
     fw_cmd = shutil.which("firewall-cmd")
     if not fw_cmd:
         return ""
@@ -478,9 +709,7 @@ def format_wifi_conn_label(serial):
 
 
 def promote_wifi_to_tcpip(cfg, serial, adb_bin=None, config_path=CONFIG_FILE, tcp_port=5555):
-    """Converte conexão sem fio efêmera (mDNS / porta aleatória) para TCP/IP fixo (5555)
-    para que não caia quando a tela do celular apagar ou o TTL do mDNS expirar.
-    """
+    """Promove conexão sem fio efêmera (mDNS / porta aleatória) para TCP/IP fixo (5555)."""
     if not serial:
         return serial
 
@@ -703,9 +932,7 @@ def pair_qr_and_connect(
     config_path=CONFIG_FILE,
     wait_connect_seconds=4.5,
 ):
-    """Executa `adb pair` do QR Code e tenta conectar + fixar na porta 5555.
-    Devolve dict com `paired`, `connected`, `pair_ip` e `message`.
-    """
+    """Executa `adb pair` do QR Code e tenta conectar + fixar na porta 5555."""
     del service_name
     res = adb("pair", pairing_addr, password, adb_bin=adb_bin, timeout=15).strip()
     if "successfully paired" not in res.lower() and "paired to" not in res.lower():
@@ -764,39 +991,13 @@ def pair_qr_and_connect(
     }
 
 
-def complete_qr_pairing(
-    cfg,
-    service_name,
-    password,
-    pairing_addr,
-    adb_bin=None,
-    config_path=CONFIG_FILE,
-    wait_connect_seconds=6.0,
-):
-    """Compatibilidade: executa `pair_qr_and_connect` e devolve `(paired, message)`."""
-    info = pair_qr_and_connect(
-        cfg,
-        service_name,
-        password,
-        pairing_addr,
-        adb_bin=adb_bin,
-        config_path=config_path,
-        wait_connect_seconds=wait_connect_seconds,
-    )
-    return info["paired"], info["message"]
-
-
-def build_scrcpy_args(scrcpy_bin, target, conn_type, mode, cfg, device_name=""):
-    """Monta a linha de comando do scrcpy de acordo com conexão e preferências."""
+def build_scrcpy_args(scrcpy_bin, target, conn_type, cfg, device_name=""):
+    """Monta a linha de comando do scrcpy exclusivamente para espelhamento rápido."""
     args = [scrcpy_bin, *target]
     if conn_type == "usb":
         args.append("--video-buffer=20")
     else:
         args.extend(["--video-buffer=40", "--audio-buffer=80"])
-
-    if mode == "dex":
-        res = (cfg.get("dexResolution") or DEFAULT_CONFIG["dexResolution"]).strip()
-        args.append(f"--new-display={res}")
 
     render_driver = (cfg.get("renderDriver") or DEFAULT_CONFIG["renderDriver"]).strip()
     if render_driver and render_driver != "auto":
@@ -818,23 +1019,21 @@ def build_scrcpy_args(scrcpy_bin, target, conn_type, mode, cfg, device_name=""):
     if not cfg.get("enableAudio", True):
         args.append("--no-audio")
 
-    title = (device_name or "").strip() or "Galaxy Desktop Hub"
-    if mode == "dex":
-        title = f"{title} (DeX)"
+    title = (device_name or "").strip() or APP_NAME
     args.append(f"--window-title={title}")
     return args
 
 
-def start_scrcpy(mode, cfg, adb_bin=None, scrcpy_bin=None, cache_dir=None, config_path=CONFIG_FILE):
-    """Inicia o scrcpy em segundo plano e retorna (ok, mensagem_erro)."""
+def start_scrcpy(cfg, adb_bin=None, scrcpy_bin=None, cache_dir=None, config_path=CONFIG_FILE):
+    """Inicia o espelhamento via scrcpy em segundo plano e retorna (ok, mensagem_erro)."""
     scrcpy_path = find_scrcpy(scrcpy_bin)
     adb_path = find_adb(adb_bin)
     if not scrcpy_path or not adb_path:
-        missing = [name for name, path in (("scrcpy", scrcpy_path), ("adb", adb_path)) if not path]
-        return False, get_linux_install_help(missing)
+        missing = " e ".join(n for n, p in (("scrcpy", scrcpy_path), ("adb", adb_path)) if not p)
+        return False, f"Não foi possível localizar {missing}. Reinstale ou baixe o executável completo do HubPhone."
 
     kill_scrcpy(cache_dir=cache_dir)
-    time.sleep(0.3)
+    time.sleep(0.25)
 
     info = get_connection_info(cfg, adb_bin=adb_path, cache_dir=cache_dir, config_path=config_path)
     if info["state"] == "unauthorized":
@@ -850,7 +1049,7 @@ def start_scrcpy(mode, cfg, adb_bin=None, scrcpy_bin=None, cache_dir=None, confi
     if not info["target"]:
         return False, (
             "Nenhum dispositivo Android detectado por cabo ou Wi-Fi.\n\n"
-            "Dica: conecte o cabo USB ou use 'Conectar / Parear Wi-Fi'."
+            "Dica: conecte o cabo USB ou clique em 'Parear Wi-Fi'."
         )
 
     unlock_device(info["target"], pin=cfg.get("pin", ""), adb_bin=adb_path)
@@ -858,23 +1057,28 @@ def start_scrcpy(mode, cfg, adb_bin=None, scrcpy_bin=None, cache_dir=None, confi
         scrcpy_path,
         info["target"],
         info["conn_type"],
-        mode,
         cfg,
         device_name=info.get("device_name", ""),
     )
 
-    cdir = _get_cache_dir(cache_dir)
+    cdir = get_cache_dir(cache_dir)
     os.makedirs(cdir, exist_ok=True)
-    log_path = os.path.join(cdir, "galaxy-hub-scrcpy.log")
+    log_path = os.path.join(cdir, "hubphone-scrcpy.log")
+
+    popen_kwargs = {
+        "stdout": None,
+        "stderr": subprocess.STDOUT,
+        "stdin": subprocess.DEVNULL,
+        "env": _tool_env(adb_path=adb_path, scrcpy_path=scrcpy_path),
+    }
+    if IS_WINDOWS:
+        popen_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
+    else:
+        popen_kwargs["start_new_session"] = True
 
     with open(log_path, "w", encoding="utf-8") as log:
-        proc = subprocess.Popen(
-            args,
-            stdout=log,
-            stderr=subprocess.STDOUT,
-            stdin=subprocess.DEVNULL,
-            start_new_session=True,
-        )
+        popen_kwargs["stdout"] = log
+        proc = subprocess.Popen(args, **popen_kwargs)
 
     for _ in range(15):
         if proc.poll() is not None:
@@ -894,38 +1098,4 @@ def start_scrcpy(mode, cfg, adb_bin=None, scrcpy_bin=None, cache_dir=None, confi
             tail = "".join(f.readlines()[-12:])
     except OSError:
         tail = ""
-    return False, f"O scrcpy não conseguiu abrir.\n\nÚltimas linhas do log:\n{tail}"
-
-
-def get_linux_install_help(missing_tools, os_release_path="/etc/os-release"):
-    """Gera instruções de instalação para a distribuição Linux detectada."""
-    missing = " e ".join(missing_tools) if missing_tools else "dependências"
-    distro_tokens = set()
-    try:
-        with open(os_release_path, encoding="utf-8", errors="ignore") as f:
-            for line in f:
-                if line.startswith(("ID=", "ID_LIKE=")):
-                    raw = line.split("=", 1)[1].strip().strip('"').strip("'")
-                    distro_tokens.update(raw.lower().split())
-    except OSError:
-        pass
-
-    if "arch" in distro_tokens or "manjaro" in distro_tokens or "endeavouros" in distro_tokens:
-        cmd = "sudo pacman -S scrcpy android-tools android-udev python-gobject gtk4"
-    elif "ubuntu" in distro_tokens or "debian" in distro_tokens or "pop" in distro_tokens or "mint" in distro_tokens:
-        cmd = "sudo apt update && sudo apt install scrcpy adb python3-gi gir1.2-gtk-4.0"
-    elif "fedora" in distro_tokens or "rhel" in distro_tokens:
-        cmd = (
-            "sudo dnf install android-tools python3-gobject gtk4\n"
-            "# scrcpy via RPM Fusion ou COPR (ex.: zeno/scrcpy)"
-        )
-    elif "opensuse" in distro_tokens or "suse" in distro_tokens:
-        cmd = "sudo zypper install scrcpy android-tools python3-gobject gtk4"
-    else:
-        cmd = (
-            "Arch: sudo pacman -S scrcpy android-tools android-udev python-gobject gtk4\n"
-            "Ubuntu/Debian: sudo apt install scrcpy adb python3-gi gir1.2-gtk-4.0\n"
-            "Fedora: sudo dnf install android-tools python3-gobject gtk4 (+ scrcpy)"
-        )
-
-    return f"Não encontrei {missing} no sistema.\n\nInstale com:\n{cmd}"
+    return False, f"O scrcpy não conseguiu iniciar.\n\nÚltimas linhas do log:\n{tail}"

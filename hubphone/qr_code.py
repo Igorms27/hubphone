@@ -216,7 +216,6 @@ def _apply_format(mat, size, ec_format_bits, mask_id):
 def _penalty(mat, size):
     score = 0
 
-    # N1: sequências >= 5 da mesma cor
     for r in range(size):
         run_r = 1
         run_c = 1
@@ -239,14 +238,12 @@ def _penalty(mat, size):
         if run_c >= 5:
             score += 3 + (run_c - 5)
 
-    # N2: blocos 2x2
     for r in range(size - 1):
         for c in range(size - 1):
             v = mat[r][c]
             if mat[r][c + 1] == v and mat[r + 1][c] == v and mat[r + 1][c + 1] == v:
                 score += 3
 
-    # N3: padrão 1011101 + 4 brancos
     p1 = (True, False, True, True, True, False, True, False, False, False, False)
     p2 = (False, False, False, False, True, False, True, True, True, False, True)
     for r in range(size):
@@ -258,7 +255,6 @@ def _penalty(mat, size):
             if col[i:i + 11] == p1 or col[i:i + 11] == p2:
                 score += 40
 
-    # N4: proporção de módulos escuros
     dark = sum(1 for row in mat for cell in row if cell)
     pct = (dark * 100) / (size * size)
     score += int(abs(pct - 50) // 5) * 10
